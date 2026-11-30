@@ -39,6 +39,7 @@ function normalizeRoute(input) {
   const laps = Number(variant.laps ?? input.laps ?? 1);
   const edges = normalizeEdges(input.edges);
   if (!dir || !Number.isInteger(laps) || laps < 1 || laps > 9 || !edges) return null;
+  if (CAMPUS_NETWORKS[camp] === null && (source !== 'fixed' || edges.length)) return null;
   const route = { schemaVersion: 1, campus: camp, source, id: null, seed: null, networkRevision: null, edges, variant: { direction: dir, laps } };
   if (source === 'fixed') {
     if (typeof input.id !== 'string' || !TOKEN.test(input.id) || input.id.length > 64) return null;

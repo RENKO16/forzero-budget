@@ -15,6 +15,7 @@ const { protocol } = tuning190;
 // times are simulated API submissions.
 const drive = process.argv.includes('--drive');
 const networkOnly = process.argv.includes('--network-only');
+const shunde2 = process.argv.includes('--shunde2');
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ??
   (existsSync('dist-v2/desktop/index.html') ? 'dist-v2/desktop' : '.'));
 const serverUrl = pathToFileURL(join(desktop, 'server.mjs')).href;
@@ -124,6 +125,19 @@ try {
   await wait(pages[0], `__FORZERO__.onlineRoom.state.players.find(p=>p.id===${JSON.stringify(reconnectId)})?.online===true`, 'participant online', 30_000);
   console.log('PASS: interrupted event stream reconnected under the same player identity');
   const [host, guest] = pages;
+  if (shunde2) {
+    await host.evalPage(`(() => {
+      const selector = __FORZERO__.ui.onlineLobbyCampus;
+      selector.value = 'shunde2';
+      selector.dispatchEvent(new Event('change'));
+    })()`);
+    for (const page of pages) {
+      await wait(page, "__FORZERO__.onlineRoom.state.route.code==='R1.shunde2.f.shunde2-lake.forward.1' && __FORZERO__.race.event.id==='shunde2-lake'",
+        'Shunde2 fixed course selected and loaded');
+    }
+    assert.equal(await host.evalPage('__FORZERO__.ui.onlineLobbySeed.hidden'), true);
+    console.log('PASS: Shunde2 lobby map and fixed course loaded on all four clients');
+  }
   const originalRoute = await host.evalPage('__FORZERO__.onlineRoom.state.route');
   const roomCommand = (page, body) => page.evalPage(`(()=>{
     const s=__FORZERO__.onlineRoom;

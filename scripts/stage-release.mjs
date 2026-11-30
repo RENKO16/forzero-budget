@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkBuildFile, readBuildManifest } from './build-manifest.mjs';
+import { buildIdentity, checkBuildFile, readBuildManifest } from './build-manifest.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const argv = process.argv.slice(2);
@@ -15,7 +15,8 @@ if (outIndex >= 0 && (!argv[outIndex + 1] || argv[outIndex + 1].startsWith('--')
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = pkg.version;
+const identity = buildIdentity(pkg);
+const version = identity.id;
 const defaultOut = githubMode ? `github-upload-${version}` : path.join('dist-v2', 'release', `v${version}`);
 const outDir = path.resolve(ROOT, outIndex >= 0 ? argv[outIndex + 1] : defaultOut);
 const manifestPath = 'release-assets/MANIFEST.json';
@@ -54,7 +55,7 @@ const requiredReleaseFiles = [
   `forzero-budget-mobile-${version}.html`,
 ];
 const winZipFile = `forzero-budget-windows-x64-${version}.zip`;
-const build = readBuildManifest(buildDir,version);
+const build = readBuildManifest(buildDir,pkg);
 assert.equal(build.kind,'release','Staging requires a completed release build.');
 const releaseFiles = build.artifacts.map(entry=>entry.file);
 const allowedReleaseFiles = releaseFiles.includes(winZipFile) ? [...requiredReleaseFiles,winZipFile] : requiredReleaseFiles;
@@ -128,11 +129,13 @@ function copyFilteredTree(srcDir, dstDir, stats = { files: 0, bytes: 0 }) {
 function buildReleaseNotes(checksumLines) {
   const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
   const lines = changelog.split('\n');
-  const start = lines.findIndex(line => line === `## ${version}` || line.startsWith(`## ${version} `));
+  const heading = identity.forkBuild === undefined ? '## ' : '### ';
+  const section = `${heading}${identity.label}`;
+  const start = lines.findIndex(line => line === section || line.startsWith(`${section} `));
   let changesBlock = `- See CHANGELOG.md for v${version} details.`;
   if (start >= 0) {
     const rest = lines.slice(start + 1);
-    const end = rest.findIndex(line => line.startsWith('## '));
+    const end = rest.findIndex(line => line.startsWith('## ') || line.startsWith(heading));
     const slice = (end >= 0 ? rest.slice(0, end) : rest).join('\n').trim();
     if (slice) changesBlock = slice;
   }

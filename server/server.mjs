@@ -19,7 +19,7 @@ const LIMIT = 4;
 const ROOM_LIMIT = 500;
 const MATCH_LIMIT = 20 * 60_000;
 const RECONNECT = 15_000;
-const CAMPUSES = new Set(['szu','ucl','shunde']);
+const CAMPUSES = new Set(Object.keys(sharedRules.CAMPUS_NETWORKS));
 const VEHICLE_RULES = new Set(['bike','trail','ebike','chair','any']);
 const VEHICLES = new Set(['bike','trail','ebike','chair']);
 const WEATHERS = new Set(['day','sunset','night','rain']);
@@ -792,19 +792,42 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
   }
 }
 
-const gameVersion = (page,assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/.exec(String(assets?.['/index.html']?.body??page))?.[1]??null;
+function gameBuild(page,assets) {
+  const title = /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)(?:fork · b([1-9]\d*))?<\/title>/
+    .exec(String(assets?.['/index.html']?.body??page));
+  const version = title?.[1] ?? null;
+  const forkBuild = Number(title?.[2] ?? 0);
+  return { version, forkBuild, label: forkBuild ? `${version}fork · b${forkBuild}` : version };
+}
 
 const desktopSaveVersions = ['2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 
-export function previousDesktopSaveFiles(entryUrl, version) {
+export function previousDesktopSaveFiles(entryUrl, version, forkVersions = []) {
   const portable = /^forzero-budget-windows-x64-/i.test(basename(dirname(fileURLToPath(entryUrl))));
   const prefixes = portable ? ['forzero-budget-windows-x64-','forzero-budget-'] : ['forzero-budget-','forzero-budget-windows-x64-'];
-  const previous = desktopSaveVersions.slice(desktopSaveVersions.indexOf(version)+1);
+  const upstreamVersions = desktopSaveVersions.slice(desktopSaveVersions.indexOf(version)+1);
+  const previous = [...forkVersions,...upstreamVersions];
   const directories = [...previous.flatMap(value=>prefixes.map(prefix=>prefix+value)),
     ...legacySaveVersions.map(value=>'szu-litchi-loop-'+value)];
   return directories.map(directory=>new URL('../'+directory+'/save/player-data.json',entryUrl));
+}
+
+async function previousForkVersions(entryUrl, { version, forkBuild }) {
+  if (!Number.isSafeInteger(forkBuild) || forkBuild < 2) return [];
+  const entries = await readdir(new URL('../',entryUrl),{withFileTypes:true}).catch(()=>[]);
+  const prefix = 'forzero-budget-';
+  const portablePrefix = `${prefix}windows-x64-`;
+  const builds = new Set();
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue;
+    const packageName = entry.name.slice(entry.name.startsWith(portablePrefix) ? portablePrefix.length : prefix.length);
+    const match = /^([0-9.]+)fork-b([1-9]\d*)$/.exec(packageName);
+    const number = Number(match?.[2]);
+    if (match?.[1] === version && Number.isSafeInteger(number) && number < forkBuild) builds.add(number);
+  }
+  return [...builds].sort((a,b)=>b-a).map(number=>`${version}fork-b${number}`);
 }
 
 async function appInstanceId(saveDir, htmlFile) {
@@ -821,7 +844,7 @@ async function appInstanceId(saveDir, htmlFile) {
 
 export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,previousSaveFile,iceServers,turn,roomPort=8787,roomHost='0.0.0.0',allowPortFallback=true,idleMs=8000,bootTimeoutMs=60_000,onShutdown}={}) {
   const staticFiles = buildStaticFiles({page,assets,instanceId});
-  const version = gameVersion(page,assets);
+  const { version, label } = gameBuild(page,assets);
   const clients = new Set();
   let hostServer = null, hostPort = null, hostOp = Promise.resolve(), saveOp = Promise.resolve(), closing = false;
   let shutdownTimer = null, bootTimer = null;
@@ -971,7 +994,7 @@ export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,pre
     res.end(JSON.stringify(data));
   };
   const hostInfo = ()=>({
-    app:'szu-litchi-loop',version,instanceId,
+    app:'szu-litchi-loop',version,buildVersion:label,instanceId,
     hosting:Boolean(hostServer),
     port:hostPort,
     localOrigin:hostPort?`http://127.0.0.1:${hostPort}`:null,
@@ -1135,7 +1158,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     if (assets) {
       soundDir = fileURLToPath(new URL('./sound',import.meta.url));
       saveDir = fileURLToPath(new URL('./save',import.meta.url));
-      previousSaveFile = previousDesktopSaveFiles(import.meta.url,gameVersion(page,assets));
+      const build = gameBuild(page,assets);
+      previousSaveFile = previousDesktopSaveFiles(import.meta.url,build.version,await previousForkVersions(import.meta.url,build));
     } else {
       assets = await loadStaticAssets(new URL('../dist-v2/desktop/',import.meta.url)).catch(error=>{
         if (error.code==='ENOENT') {
@@ -1152,7 +1176,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     {urls:process.env.RIDE_TURN_URLS.split(',').map(url=>url.trim()).filter(Boolean),secret:process.env.RIDE_TURN_SECRET} : undefined;
   const host = process.env.HOST ?? '0.0.0.0';
   const requestedPort = Number(process.env.PORT ?? 8787);
-  const version = gameVersion(page,assets);
+  const { label } = gameBuild(page,assets);
 
   if (process.argv.includes('--app')) {
     const appStartPort = Number(process.env.APP_PORT ?? 18787);
@@ -1174,7 +1198,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     const server = createRideServer({page,assets,soundDir,iceServers,turn});
     const port = await listenWithFallback(server,host,requestedPort,!process.env.PORT);
     const localUrl = `http://127.0.0.1:${port}/`;
-    console.log(`\nFORZERO: BUDGET（有限竞速：地贫线）${version?' '+version:''} 房主联机服务已启动（端口 ${port}）`);
+    console.log(`\nFORZERO: BUDGET（有限竞速：地贫线）${label?' '+label:''} 房主联机服务已启动（端口 ${port}）`);
     console.log(`本机游戏入口：${localUrl}`);
     const addresses = listHostAddresses(port);
     if (addresses.length) {

@@ -110,7 +110,27 @@ try {
   assert.match(modified.stderr, /unrecognized or modified GitHub export/);
   assert.equal(readFileSync(unrelated, 'utf8'), 'user notes');
   assert.ok(readdirSync(sandbox).every(name => !name.includes('forzero')));
-  console.log('GitHub staging rejects unsafe destinations, preserves an old export on failure, and replaces only intact exports.');
+  const forkBuild = 7;
+  const buildId = `${version}fork-b${forkBuild}`;
+  const forkFiles = [`forzero-budget-${buildId}.zip`, `forzero-budget-mobile-${buildId}.html`];
+  const forkOut = join(sandbox,'fork-stage');
+  write('package.json',JSON.stringify({...metadata,forkBuild}));
+  write('CHANGELOG.md',`## Unreleased\n\n### ${version}fork · b7 — Current\n\nFork changes.\n\n### ${version}fork · b6 — Previous\n\nPrevious changes.\n`);
+  const stale = stage(forkOut,'--skip-build');
+  assert.notEqual(stale.status,0);
+  assert.match(stale.stderr,/Expected a completed build manifest for 0\.0\.1fork-b7/);
+  for (const file of forkFiles) write(`dist-v2/${file}`);
+  const forkArtifacts = forkFiles.map(file=>describeBuildFile(buildDir,file));
+  write(`dist-v2/${buildManifestName}`,JSON.stringify({version,buildId,kind:'release',mobile:forkArtifacts[1],artifacts:forkArtifacts}));
+  const fork = stage(forkOut,'--skip-build');
+  assert.equal(fork.status,0,fork.stderr);
+  const staged = JSON.parse(readFileSync(join(forkOut,'MANIFEST.json'),'utf8'));
+  assert.equal(staged.version,buildId);
+  assert.deepEqual(staged.artifacts,forkArtifacts);
+  const notes = readFileSync(join(forkOut,'RELEASE-NOTES.md'),'utf8');
+  assert.match(notes,/Fork changes\./);
+  assert.doesNotMatch(notes,/Previous changes\./);
+  console.log('Release staging distinguishes fork builds, rejects stale manifests and unsafe destinations, and preserves intact exports.');
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
 }

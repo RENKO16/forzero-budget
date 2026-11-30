@@ -1,28 +1,3 @@
 {
-  "name": "forzero-budget",
-  "version": "2.6.6",
-  "private": true,
-  "description": "FORZERO: BUDGET (有限竞速：地贫线) build tooling",
-  "scripts": {
-    "test": "node scripts/verify-all.mjs --fast",
-    "lint": "eslint src server scripts && node scripts/verify-hygiene.mjs",
-    "lint:ast": "eslint src server scripts",
-    "typecheck": "tsc -p jsconfig.json --noEmit",
-    "build": "node scripts/build.mjs",
-    "build:release": "node scripts/build.mjs --release",
-    "build:release:win": "node scripts/build.mjs --release --bundle-node",
-    "verify:hygiene": "node scripts/verify-hygiene.mjs",
-    "verify:fast": "node scripts/verify-all.mjs --fast",
-    "verify:e2e": "node scripts/verify-all.mjs --e2e",
-    "verify:all": "node scripts/verify-all.mjs",
-    "verify:map-assets-perf": "node scripts/verify-map-assets-perf.mjs",
-    "release:stage": "node scripts/stage-release.mjs",
-    "release:github": "node scripts/stage-release.mjs --github"
-  },
-  "devDependencies": {
-    "esbuild": "0.28.2",
-    "eslint": "^10.15.0",
-    "globals": "^17.14.0",
-    "typescript": "^7.0.2"
-  }
+  "type": "module"
 }

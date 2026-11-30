@@ -104,7 +104,8 @@ for (const [version, file] of editions) {
     if (baselineDir && usesSoftware(renderer)) throw Error('Browser selected software rendering; historical hardware GPU comparison requires a hardware renderer');
     await evalPage("(()=>{const f=globalThis.__FORZERO__;if(f){f.preferences.aa='fxaa';f.preferences.resolution='fast';f.setActiveWeather('day');f.race.freeRide()}else{preferences.aa='fxaa';preferences.resolution='fast';setActiveWeather('day');race.freeRide()}})()");
     const scenes = [];
-    const campusSequence = Array.from({ length: cycles }, () => ['szu', 'ucl', 'shunde']).flat();
+    const campuses = version === currentVersion ? ['szu', 'ucl', 'shunde', 'shunde2'] : ['szu', 'ucl', 'shunde'];
+    const campusSequence = Array.from({ length: cycles }, () => campuses).flat();
     for (const [index, campus] of campusSequence.entries()) {
       let switchMs = 0;
       let switchWork = null;
@@ -144,7 +145,7 @@ for (const [version, file] of editions) {
           buffersCreated:delta.created,buffersDeleted:delta.deleted,buffersLive:gpuAudit.created-gpuAudit.deleted,
           sampledJsHeapPeak:peak,glError:gl.getError(),canvas:[c.width,c.height]};
       })()`);
-      scenes.push({ campus, cycle: Math.floor(index / 3) + 1, switchMs, switchWork, ...sample });
+      scenes.push({ campus, cycle: Math.floor(index / campuses.length) + 1, switchMs, switchWork, ...sample });
       console.log(version, campus, JSON.stringify(scenes.at(-1)));
     }
     stopMemory = true;

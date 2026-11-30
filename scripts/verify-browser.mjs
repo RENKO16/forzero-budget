@@ -47,8 +47,8 @@ function environmentGhost(event, run, profile, { windSpeed = 0, trafficSeed } = 
 
 const buildDir = resolve(process.env.FORZERO_BUILD_DIR ?? 'dist-v2');
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? join(buildDir,'desktop'));
-const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const mobileEntry = process.env.FORZERO_MOBILE_HTML ? null : readBuildManifest(buildDir,pkgVersion).mobile;
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const mobileEntry = process.env.FORZERO_MOBILE_HTML ? null : readBuildManifest(buildDir, pkg).mobile;
 const mobile = resolve(process.env.FORZERO_MOBILE_HTML || join(buildDir,mobileEntry.file));
 assert.ok(statSync(mobile,{throwIfNoEntry:false})?.isFile(), `Missing mobile build: ${mobile}`);
 if (mobileEntry) checkBuildFile(buildDir,mobileEntry);
@@ -87,6 +87,41 @@ try {
       if (Date.now() >= until) throw Error(label);
       await delay(100);
     }
+  }
+
+  async function travelTo(campus) {
+    await evaluate(`(() => {
+      const { ui } = __FORZERO__;
+      ui.freeRide.click();
+      ui.travel.click();
+      if (!ui.travelDialog.open) ui.travel.click();
+      ui.travelChoices.querySelector('[data-destination="' + ${JSON.stringify(campus)} + '"]').click();
+    })()`);
+    await wait(`__FORZERO__.activeCampus===${JSON.stringify(campus)} && !__FORZERO__.pendingCampus`, `Travel to ${campus} did not finish`);
+  }
+
+  async function verifyShunde2Ui() {
+    await travelTo('shunde2');
+    assert.deepEqual(await evaluate("[...__FORZERO__.ui.coursePicker.options].map(option=>option.value)"),
+      ['shunde2-lake', 'shunde2-climb', 'shunde2-descent', 'shunde2-grand']);
+    assert.deepEqual(await evaluate("[...__FORZERO__.ui.coursePicker.options].map(option=>option.textContent)"),
+      ['Mistperch Lake Circuit', 'Layercrag Ridge Climb', 'Layercrag Ridge Downhill', 'Mistperch Lake and Ridge Endurance']);
+    assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), 'South China · Mistperch Lake & Ridge Road');
+    assert.equal(await evaluate('__FORZERO__.ui.seedButton.hidden'), true);
+    await evaluate('__FORZERO__.ui.miniButton.click()');
+    assert.equal(await evaluate('__FORZERO__.ui.mapScreen.hidden'), false);
+    assert.equal(await evaluate('__FORZERO__.ui.mapTitle.textContent'), 'Mistperch Lake & Ridge Road Map');
+    await evaluate(`(() => {
+      const { ui } = __FORZERO__;
+      ui.mapToggle.click();
+      ui.coursePicker.value = 'shunde2-climb';
+      ui.coursePicker.dispatchEvent(new Event('change'));
+      ui.raceMode.value = ui.raceMode.options[0].value;
+      ui.raceMode.dispatchEvent(new Event('change'));
+      ui.startTrial.click();
+    })()`);
+    await wait("__FORZERO__.race.event.id==='shunde2-climb' && ['count','race'].includes(__FORZERO__.race.phase)", 'Shunde2 climb did not start');
+    await evaluate('__FORZERO__.ui.freeRide.click()');
   }
 
   async function chooseLanguage(language) {
@@ -650,7 +685,12 @@ try {
       await wait('qaTrafficDraws > 0', 'UCL traffic instancing was not exercised');
       console.log('UCL traffic drew through WebGL instancing.');
     }
-    if (campus === 'shunde') continue;
+    if (campus === 'shunde') {
+      await verifyShunde2Ui();
+      await travelTo('shunde');
+      console.log('Shunde2 desktop travel, English map, course selector and start passed.');
+      continue;
+    }
     const weeklyCode = await evaluate('__FORZERO__.ui.seedButton.click();__FORZERO__.ui.weeklyCode.value');
     assert.match(weeklyCode, new RegExp(`^${campus[0].toUpperCase()}2-W\\d{8}$`));
     await evaluate('__FORZERO__.ui.weeklyPlay.click()');
@@ -1298,6 +1338,9 @@ try {
           card.top>=view.top && card.bottom<=view.bottom};
     })()`);
     assert.deepEqual(mobileCourier,{mode:'courier',timing:false,night:false,fits:true});
+    await evaluate('__FORZERO__.ui.courierButton.click()');
+    await verifyShunde2Ui();
+    console.log('Shunde2 mobile travel, English map, course selector and start passed.');
     assert.deepEqual(await evaluate('qaErrors'), [], 'mobile errors');
   }
   console.log('Desktop language persistence, race UI and mobile English touch controls passed.');

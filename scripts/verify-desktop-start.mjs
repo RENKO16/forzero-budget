@@ -8,13 +8,14 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import saveRules from '../src/data/shared-rules.cjs';
 import tuning190 from '../server/tuning-190.cjs';
+import { buildIdentity } from './build-manifest.mjs';
 
 const { protocol } = tuning190;
 
 const portable = process.argv[2]==='--portable';
 if (portable) assert.ok(process.argv[3], 'Provide the extracted portable ZIP directory.');
 const source = resolve(portable ? process.argv[3] : process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
-const { version } = JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
+const { version, id, label, forkBuild } = buildIdentity(JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')));
 const temp = await mkdtemp(join(tmpdir(),'forzero-desktop-start-'));
 const children = [];
 const snapshot = name => ({format:'litchi-save',version:1,storage:{'szu-litchi-driver-1':JSON.stringify({name})},friends:[]});
@@ -90,7 +91,7 @@ async function seedSave(path, data) {
 }
 
 try {
-  const folder = `forzero-budget-windows-x64-${version}`;
+  const folder = `forzero-budget-windows-x64-${id}`;
   const first = join(temp,folder);
   const second = join(temp,'alternate',folder);
   await Promise.all([first,second].map(path=>cp(source,path,{recursive:true,filter:file=>file!==join(source,'save')})));
@@ -108,15 +109,27 @@ try {
     seedSave(olderPortable,olderSave),
     seedSave(second,{...independent,friends:archive}),
   ]);
+  let expectedSave = oldPortable;
+  if (forkBuild > 1) {
+    const previous = `${version}fork-b${forkBuild-1}`;
+    expectedSave = snapshot('Prior fork Windows');
+    await Promise.all([
+      seedSave(join(temp,`forzero-budget-windows-x64-${previous}`),expectedSave),
+      seedSave(join(temp,`forzero-budget-${previous}`),snapshot('Prior fork light')),
+      seedSave(join(temp,`forzero-budget-windows-x64-${version}fork-b${forkBuild+1}`),snapshot('Newer fork')),
+    ]);
+  }
   const base = await reserveConsecutivePorts();
   const firstStatus = await waitForApp(base+1,launch(first,base+1));
   assert.equal(firstStatus.version,version);
-  assert.deepEqual((await (await request(base+1,'/app/save')).json()).data,oldPortable);
+  assert.equal(firstStatus.buildVersion,label);
+  assert.deepEqual((await (await request(base+1,'/app/save')).json()).data,expectedSave);
   assert.deepEqual(JSON.parse(await readFile(join(priorPortable,'save','player-data.json'),'utf8')),oldPortable);
   assert.deepEqual(JSON.parse(await readFile(join(priorLight,'save','player-data.json'),'utf8')),oldLight);
   assert.deepEqual(JSON.parse(await readFile(join(olderPortable,'save','player-data.json'),'utf8')),olderSave);
   const secondStatus = await waitForApp(base,launch(second,base));
   assert.equal(secondStatus.version,version);
+  assert.equal(secondStatus.buildVersion,label);
   assert.notEqual(secondStatus.instanceId,firstStatus.instanceId);
   assert.deepEqual((await (await request(base,'/app/save')).json()).data.storage,independent.storage);
 
